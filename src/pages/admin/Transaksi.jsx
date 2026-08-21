@@ -18,23 +18,23 @@ import Pagination from '../../components/Pagination';
 import StatCard from './components/StatCard';
 import { showToast, showConfirm } from '../../utils/alert';
 
-const API_URL      = `${import.meta.env.VITE_API_URL}/api/transactions`;
+const API_URL = `${import.meta.env.VITE_API_URL}/api/transactions`;
 // GET /api/transactions/summary → { data: { total, dipinjam, selesai } }
-const SUMMARY_URL  = `${API_URL}/summary`;
+const SUMMARY_URL = `${API_URL}/summary`;
 // GET /api/items/kategori → { data: string[] }
 const CATEGORIES_URL = `${import.meta.env.VITE_API_URL}/api/items/kategori`;
 const DEFAULT_PAGE_LIMIT = 15;
 
 const STATUS_OPTIONS = [
     { value: 'dipinjam', label: 'Dipinjam' },
-    { value: 'selesai',  label: 'Selesai'  },
+    { value: 'selesai', label: 'Selesai' },
 ];
 
 const SORT_OPTIONS = [
     { key: 'terbaru', label: 'Waktu Pinjam Terbaru' },
     { key: 'terlama', label: 'Waktu Pinjam Terlama' },
-    { key: 'az',      label: 'Nama Barang A-Z'      },
-    { key: 'za',      label: 'Nama Barang Z-A'      },
+    { key: 'az', label: 'Nama Barang A-Z' },
+    { key: 'za', label: 'Nama Barang Z-A' },
 ];
 
 const formatTanggal = (value) => {
@@ -53,24 +53,24 @@ const statusStyles = (status) =>
 export default function Transaksi() {
     // ── Data halaman aktif ────────────────────────────────────────────────────
     const [transactions, setTransactions] = useState([]);
-    const [pagination,   setPagination]   = useState(null);
-    const [currentPage,  setCurrentPage]  = useState(1);
-    const [pageLimit,    setPageLimit]    = useState(DEFAULT_PAGE_LIMIT);
+    const [pagination, setPagination] = useState(null);
+    const [currentPage, setCurrentPage] = useState(1);
+    const [pageLimit, setPageLimit] = useState(DEFAULT_PAGE_LIMIT);
 
     // ── Statistik global — dari endpoint ringkasan, bukan data halaman aktif ─
     const [summary, setSummary] = useState({ total: 0, dipinjam: 0, selesai: 0 });
 
     // ── UI state ──────────────────────────────────────────────────────────────
-    const [isLoading,      setIsLoading]      = useState(true);
-    const [error,          setError]          = useState(null);
-    const [statusFilter,   setStatusFilter]   = useState('semua');
+    const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [statusFilter, setStatusFilter] = useState('semua');
     const [activeKategori, setActiveKategori] = useState('semua');
-    const [sortBy,         setSortBy]         = useState('terbaru');
-    const [search,         setSearch]         = useState('');
+    const [sortBy, setSortBy] = useState('terbaru');
+    const [search, setSearch] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
-    const [processingId,   setProcessingId]   = useState(null);
-    const [tanggalMulai,   setTanggalMulai]   = useState('');
-    const [tanggalAkhir,   setTanggalAkhir]   = useState('');
+    const [processingId, setProcessingId] = useState(null);
+    const [tanggalMulai, setTanggalMulai] = useState('');
+    const [tanggalAkhir, setTanggalAkhir] = useState('');
 
     // Daftar kategori dari endpoint khusus — tidak dikumpulkan dari data halaman
     const [kategoriOptions, setKategoriOptions] = useState([]);
@@ -90,11 +90,11 @@ export default function Transaksi() {
         try {
             const params = new URLSearchParams();
             if (kategori && kategori !== 'semua') params.set('kategori', kategori);
-            if (q        && q.trim())             params.set('search',        q.trim());
-            if (tm       && tm.trim())            params.set('tanggal_mulai', tm.trim());
-            if (ta       && ta.trim())            params.set('tanggal_akhir', ta.trim());
+            if (q && q.trim()) params.set('search', q.trim());
+            if (tm && tm.trim()) params.set('tanggal_mulai', tm.trim());
+            if (ta && ta.trim()) params.set('tanggal_akhir', ta.trim());
 
-            const res  = await fetch(`${SUMMARY_URL}?${params}`, { headers: authHeaders() });
+            const res = await fetch(`${SUMMARY_URL}?${params}`, { headers: authHeaders() });
             const body = await res.json();
             if (res.ok) setSummary(body.data || { total: 0, dipinjam: 0, selesai: 0 });
         } catch {
@@ -106,7 +106,7 @@ export default function Transaksi() {
     // Dipanggil sekali saat mount. Tidak perlu di-reset saat filter berubah.
     const fetchKategori = useCallback(async () => {
         try {
-            const res  = await fetch(CATEGORIES_URL, { headers: authHeaders() });
+            const res = await fetch(CATEGORIES_URL, { headers: authHeaders() });
             const body = await res.json();
             if (res.ok) setKategoriOptions(body.data || []);
         } catch {
@@ -122,18 +122,18 @@ export default function Transaksi() {
         setError(null);
         try {
             const params = new URLSearchParams({ page, limit: limit || pageLimit });
-            if (status   && status   !== 'semua') params.set('status',        status);
-            if (kategori && kategori !== 'semua') params.set('kategori',      kategori);
-            if (q        && q.trim())             params.set('search',        q.trim());
-            if (tm       && tm.trim())            params.set('tanggal_mulai', tm.trim());
-            if (ta       && ta.trim())            params.set('tanggal_akhir', ta.trim());
+            if (status && status !== 'semua') params.set('status', status);
+            if (kategori && kategori !== 'semua') params.set('kategori', kategori);
+            if (q && q.trim()) params.set('search', q.trim());
+            if (tm && tm.trim()) params.set('tanggal_mulai', tm.trim());
+            if (ta && ta.trim()) params.set('tanggal_akhir', ta.trim());
             params.set('sortBy', s || 'terbaru');
 
-            const res  = await fetch(`${API_URL}?${params}`, { headers: authHeaders() });
+            const res = await fetch(`${API_URL}?${params}`, { headers: authHeaders() });
             const body = await res.json();
             if (!res.ok) throw new Error(body.message || 'Gagal memuat data transaksi.');
-            setTransactions(body.data       || []);
-            setPagination(body.pagination   || null);
+            setTransactions(body.data || []);
+            setPagination(body.pagination || null);
         } catch (err) {
             setError(err.message || 'Terjadi kesalahan saat memuat data.');
         } finally {
@@ -153,11 +153,11 @@ export default function Transaksi() {
     // Fetch data saat currentPage, pageLimit, statusFilter, activeKategori, debouncedSearch, tanggal, atau sortBy berubah
     useEffect(() => {
         fetchTransactions({
-            page:          currentPage,
-            limit:         pageLimit,
-            status:        statusFilter,
-            kategori:      activeKategori,
-            search:        debouncedSearch,
+            page: currentPage,
+            limit: pageLimit,
+            status: statusFilter,
+            kategori: activeKategori,
+            search: debouncedSearch,
             sortBy,
             tanggal_mulai: tanggalMulai,
             tanggal_akhir: tanggalAkhir,
@@ -167,8 +167,8 @@ export default function Transaksi() {
     // Fetch ringkasan saat activeKategori, debouncedSearch, atau filter tanggal berubah
     useEffect(() => {
         fetchSummary({
-            kategori:      activeKategori,
-            search:        debouncedSearch,
+            kategori: activeKategori,
+            search: debouncedSearch,
             tanggal_mulai: tanggalMulai,
             tanggal_akhir: tanggalAkhir,
         });
@@ -191,7 +191,7 @@ export default function Transaksi() {
 
     const handleStatusChange = async (transaction, newStatus) => {
         if (newStatus === transaction.status) return;
-        const label     = STATUS_OPTIONS.find((s) => s.value === newStatus)?.label || newStatus;
+        const label = STATUS_OPTIONS.find((s) => s.value === newStatus)?.label || newStatus;
         const confirmed = await showConfirm({
             title: 'Ubah Status Transaksi?',
             text: `Ubah status "${transaction.nama_barang}" (peminjam: ${transaction.peminjam}) menjadi "${label}"?`,
@@ -201,10 +201,10 @@ export default function Transaksi() {
 
         setProcessingId(transaction.id);
         try {
-            const res  = await fetch(`${API_URL}/${transaction.id}/status`, {
-                method:  'PATCH',
+            const res = await fetch(`${API_URL}/${transaction.id}/status`, {
+                method: 'PATCH',
                 headers: authHeaders(),
-                body:    JSON.stringify({ status: newStatus }),
+                body: JSON.stringify({ status: newStatus }),
             });
             const body = await res.json();
             if (!res.ok) throw new Error(body.message || 'Gagal memperbarui status.');
@@ -215,19 +215,19 @@ export default function Transaksi() {
                     t.id === transaction.id
                         ? {
                             ...t,
-                            status:       newStatus,
+                            status: newStatus,
                             waktu_kembali: newStatus === 'selesai'
                                 ? (body.data?.waktu_kembali ?? new Date().toISOString())
                                 : null,
-                          }
+                        }
                         : t
                 )
             );
 
             // Refresh ringkasan agar stat cards & tab counts tetap akurat
             fetchSummary({
-                kategori:      activeKategori,
-                search:        debouncedSearch,
+                kategori: activeKategori,
+                search: debouncedSearch,
                 tanggal_mulai: tanggalMulai,
                 tanggal_akhir: tanggalAkhir,
             });
@@ -245,21 +245,21 @@ export default function Transaksi() {
     // ── Statistik dari API ringkasan global ───────────────────────────────────
     // Stat cards menampilkan total global lintas filter — tidak berubah saat filter diterapkan
     const stats = [
-        { key: 'total',    label: 'Total Transaksi',  value: summary.total,    icon: PackageIcon,          tone: 'primary' },
-        { key: 'dipinjam', label: 'Sedang Dipinjam',  value: summary.dipinjam, icon: Clock01Icon,           tone: 'amber'   },
-        { key: 'selesai',  label: 'Selesai',          value: summary.selesai,  icon: CheckmarkCircle02Icon, tone: 'emerald' },
+        { key: 'total', label: 'Total Transaksi', value: summary.total, icon: PackageIcon, tone: 'primary' },
+        { key: 'dipinjam', label: 'Sedang Dipinjam', value: summary.dipinjam, icon: Clock01Icon, tone: 'amber' },
+        { key: 'selesai', label: 'Selesai', value: summary.selesai, icon: CheckmarkCircle02Icon, tone: 'emerald' },
     ];
 
     // Tab filter status — jumlah menyesuaikan dengan filter kategori, search, dan tanggal aktif
     const statusFilters = useMemo(() => [
-        { key: 'semua',    label: 'Semua',    count: summary.filtered_total    ?? summary.total    },
+        { key: 'semua', label: 'Semua', count: summary.filtered_total ?? summary.total },
         { key: 'dipinjam', label: 'Dipinjam', count: summary.filtered_dipinjam ?? summary.dipinjam },
-        { key: 'selesai',  label: 'Selesai',  count: summary.filtered_selesai  ?? summary.selesai  },
+        { key: 'selesai', label: 'Selesai', count: summary.filtered_selesai ?? summary.selesai },
     ], [summary]);
 
     // Reset ke halaman 1 saat filter berubah
-    const handleStatusFilterChange = (key) => { setStatusFilter(key);   setCurrentPage(1); };
-    const handleSearchChange       = (e)   => { setSearch(e.target.value); }; // page reset handled by debounce effect
+    const handleStatusFilterChange = (key) => { setStatusFilter(key); setCurrentPage(1); };
+    const handleSearchChange = (e) => { setSearch(e.target.value); }; // page reset handled by debounce effect
 
     return (
         <div>
@@ -275,8 +275,8 @@ export default function Transaksi() {
 
             {/* STAT CARDS */}
             <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                {stats.map((s) => (
-                    <StatCard key={s.key} {...s} />
+                {stats.map(({ key, ...rest }) => (
+                    <StatCard key={key} {...rest} />
                 ))}
             </div>
 

@@ -457,8 +457,8 @@ export default function InventarisAdmin() {
 
       {/* STAT CARDS */}
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map((s) => (
-          <StatCard key={s.key} {...s} />
+        {stats.map(({ key, ...rest }) => (
+          <StatCard key={key} {...rest} />
         ))}
       </div>
 
@@ -775,12 +775,16 @@ function ImportModal({ onClose, onImported }) {
   const [importing, setImporting] = useState(false);
 
   const REQUIRED_COLS = ['nama_barang', 'qr_code', 'kategori'];
-  const TEMPLATE_HEADERS = ['nama_barang', 'qr_code', 'kategori', 'status'];
+  const TEMPLATE_HEADERS = ['nama_barang', 'qr_code', 'kategori', 'status', 'gambar_url'];
   const VALID_STATUSES = ['tersedia', 'dipinjam', 'rusak', 'hilang'];
 
   // ── Download template CSV ─────────────────────────────────────────────────
   const handleDownloadTemplate = () => {
-    const rows = [TEMPLATE_HEADERS];
+    const rows = [
+      TEMPLATE_HEADERS,
+      ['Contoh Laptop ThinkPad', 'LP-001', 'Elektronik', 'tersedia', 'https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=800'],
+      ['Contoh Proyektor Epson', 'PRJ-002', 'Elektronik', 'tersedia', ''],
+    ];
     const csv = rows.map(r => r.map(c => `"${c}"`).join(',')).join('\n');
 
     // Android WebView: kirim via interface langsung (blob URL tidak bisa didownload)
@@ -870,12 +874,13 @@ function ImportModal({ onClose, onImported }) {
         const rowErrors = [];
         const seenSku = new Map();
 
-        rows.forEach((row, idx) => {
+        const normalizedRows = rows.map((row, idx) => {
           const rowNum = idx + 1;
           const nama = row.nama_barang?.trim();
           const sku = row.qr_code?.trim();
           const kategori = row.kategori?.trim();
-          const status = row.status?.trim().toLowerCase();
+          const status = row.status?.trim().toLowerCase() || 'tersedia';
+          const gambar_url = (row.gambar_url || row.link_gambar || row.url_gambar || row.gambar || row.foto || row.image || row.image_url || '')?.trim();
 
           if (!nama) {
             rowErrors.push({ row: rowNum, message: 'Kolom "nama_barang" wajib diisi.' });
@@ -902,6 +907,21 @@ function ImportModal({ onClose, onImported }) {
               message: `Status "${status}" tidak valid. Pilihan: ${VALID_STATUSES.join(', ')}.`,
             });
           }
+          if (gambar_url && !/^https?:\/\//i.test(gambar_url)) {
+            rowErrors.push({
+              row: rowNum,
+              message: `Link gambar "${gambar_url}" tidak valid. Wajib diawali http:// atau https://`,
+            });
+          }
+
+          return {
+            ...row,
+            nama_barang: nama,
+            qr_code: sku,
+            kategori,
+            status,
+            gambar_url: gambar_url || '',
+          };
         });
 
         if (rowErrors.length > 0) {
@@ -913,8 +933,8 @@ function ImportModal({ onClose, onImported }) {
           return;
         }
 
-        setPreview(rows.slice(0, 5));
-        setFile({ name: f.name, _parsed: rows });
+        setPreview(normalizedRows.slice(0, 5));
+        setFile({ name: f.name, _parsed: normalizedRows });
       },
       error: (err) => {
         console.error(err);
@@ -932,7 +952,7 @@ function ImportModal({ onClose, onImported }) {
 
     const confirmed = await showConfirm({
       title: 'Konfirmasi Import',
-      text: `Yakin ingin mengimport ${file._parsed.length} baris data dari "${file.name}"?`,
+      text: `Yakin ingin mengimport ${file._parsed.length} baris data dari "${file.name}"? Gambar yang memiliki URL akan otomatis diupload ke Cloudinary.`,
       confirmButtonText: 'Ya, Import',
       confirmButtonColor: '#14a2ba',
     });
@@ -949,7 +969,7 @@ function ImportModal({ onClose, onImported }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Gagal import');
 
-      const { inserted, skipped, errors } = data.results ?? {};
+      const { inserted, skipped, errors, warnings } = data.results ?? {};
 
       if (inserted > 0) {
         showToast.success(data.message);
@@ -965,6 +985,11 @@ function ImportModal({ onClose, onImported }) {
         const detail = skipped.slice(0, 3).map(s => `${s.qr_code}: ${s.message}`).join('\n');
         const more = skipped.length > 3 ? `\n...dan ${skipped.length - 3} lainnya` : '';
         showToast.warning(`${skipped.length} baris dilewati:\n${detail}${more}`);
+      }
+      if (warnings?.length > 0) {
+        const detail = warnings.slice(0, 3).map(w => `${w.qr_code}: ${w.message}`).join('\n');
+        const more = warnings.length > 3 ? `\n...dan ${warnings.length - 3} lainnya` : '';
+        showToast.warning(`${warnings.length} peringatan upload gambar:\n${detail}${more}`);
       }
       if (errors?.length > 0) {
         const detail = errors.slice(0, 3).map(e => `Baris ${e.row} (${e.qr_code}): ${e.message}`).join('\n');
@@ -1009,7 +1034,7 @@ function ImportModal({ onClose, onImported }) {
           <div className="flex items-center justify-between rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-3">
             <div>
               <p className="text-sm font-semibold text-slate-700">Belum punya template?</p>
-              <p className="text-xs text-slate-500">Unduh template CSV lalu isi datanya</p>
+              <p className="text-xs text-slate-500">Unduh template CSV (termasuk kolom URL gambar)</p>
             </div>
             <button type="button" onClick={handleDownloadTemplate}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-[#14a2ba] hover:text-[#14a2ba]">
@@ -1084,7 +1109,8 @@ function ImportModal({ onClose, onImported }) {
                     <span className="font-mono text-emerald-700 font-semibold">nama_barang</span>,{' '}
                     <span className="font-mono text-emerald-700 font-semibold">qr_code</span>,{' '}
                     <span className="font-mono text-emerald-700 font-semibold">kategori</span>,{' '}
-                    <span className="font-mono text-slate-600">status (opsional)</span>
+                    <span className="font-mono text-slate-600">status (opsional)</span>,{' '}
+                    <span className="font-mono text-slate-600">gambar_url (opsional)</span>
                   </div>
                 </div>
               )}
@@ -1130,14 +1156,34 @@ function ImportModal({ onClose, onImported }) {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500">
                     <tr>
-                      {TEMPLATE_HEADERS.map(h => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}
+                      {TEMPLATE_HEADERS.map(h => <th key={h} className="px-3 py-2 font-semibold whitespace-nowrap">{h}</th>)}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {preview.map((row, i) => (
                       <tr key={i}>
                         {TEMPLATE_HEADERS.map(h => (
-                          <td key={h} className="px-3 py-2 text-slate-700">{row[h] || <span className="text-slate-300">—</span>}</td>
+                          <td key={h} className="px-3 py-2 text-slate-700">
+                            {h === 'gambar_url' ? (
+                              row[h] ? (
+                                <div className="flex items-center gap-1.5 max-w-[180px]">
+                                  <img
+                                    src={row[h]}
+                                    alt="preview"
+                                    className="h-6 w-6 rounded object-cover shrink-0 border border-slate-200 bg-slate-100"
+                                    onError={(e) => { e.target.style.display = 'none'; }}
+                                  />
+                                  <span className="truncate font-mono text-[11px] text-[#14a2ba]" title={row[h]}>
+                                    {row[h]}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )
+                            ) : (
+                              row[h] || <span className="text-slate-300">—</span>
+                            )}
+                          </td>
                         ))}
                       </tr>
                     ))}
@@ -1159,7 +1205,7 @@ function ImportModal({ onClose, onImported }) {
             {file?._parsed && (
               <button type="button" onClick={handleImport} disabled={importing}
                 className="flex-1 rounded-xl bg-[#14a2ba] py-2.5 text-sm font-semibold text-white shadow-sm shadow-[#14a2ba]/25 transition hover:bg-[#0f8298] disabled:opacity-50">
-                {importing ? 'Mengimport...' : `Import ${file._parsed.length} Barang`}
+                {importing ? 'Mengimport & Upload...' : `Import ${file._parsed.length} Barang`}
               </button>
             )}
           </div>

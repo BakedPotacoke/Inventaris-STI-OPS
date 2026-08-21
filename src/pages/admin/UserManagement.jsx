@@ -528,7 +528,7 @@ export default function UserManagement({ currentUser }) {
     // ── Bangun URL fetch ─────────────────────────────────────────────────────
     const buildUrl = useCallback((page) => {
         const params = new URLSearchParams({ page, limit: pageLimit });
-        if (roleFilter !== 'semua')       params.set('role', roleFilter);
+        if (roleFilter !== 'semua') params.set('role', roleFilter);
         if (debouncedSearch && debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
         params.set('sortBy', sortBy);
         return `${import.meta.env.VITE_API_URL}/api/users?${params.toString()}`;
@@ -571,8 +571,8 @@ export default function UserManagement({ currentUser }) {
                 totalRes.json(), adminRes.json(), pegawaiRes.json(),
             ]);
             setGlobalStats({
-                total:   totalBody.pagination?.total   ?? 0,
-                admin:   adminBody.pagination?.total   ?? 0,
+                total: totalBody.pagination?.total ?? 0,
+                admin: adminBody.pagination?.total ?? 0,
                 pegawai: pegawaiBody.pagination?.total ?? 0,
             });
         } catch {
@@ -589,7 +589,7 @@ export default function UserManagement({ currentUser }) {
             const buildParams = (role) => {
                 const params = new URLSearchParams({ page: 1, limit: 1 });
                 if (role && role !== 'semua') params.set('role', role);
-                if (q    && q.trim())         params.set('search', q.trim());
+                if (q && q.trim()) params.set('search', q.trim());
                 return params.toString();
             };
 
@@ -602,8 +602,8 @@ export default function UserManagement({ currentUser }) {
                 totalRes.json(), adminRes.json(), pegawaiRes.json(),
             ]);
             setFilteredStats({
-                total:   totalBody.pagination?.total   ?? 0,
-                admin:   adminBody.pagination?.total   ?? 0,
+                total: totalBody.pagination?.total ?? 0,
+                admin: adminBody.pagination?.total ?? 0,
                 pegawai: pegawaiBody.pagination?.total ?? 0,
             });
         } catch {
@@ -685,16 +685,16 @@ export default function UserManagement({ currentUser }) {
 
     // Tab filter role — count dari filteredStats agar akurat sesuai pencarian
     const roleFilters = [
-        { key: 'semua',   label: 'Semua',   count: filteredStats.total },
-        { key: 'admin',   label: 'Admin',   count: filteredStats.admin },
+        { key: 'semua', label: 'Semua', count: filteredStats.total },
+        { key: 'admin', label: 'Admin', count: filteredStats.admin },
         { key: 'pegawai', label: 'Pegawai', count: filteredStats.pegawai },
     ];
 
     // Kartu statistik, disamakan dengan pola StatCard di Dashboard.jsx, Inventaris.jsx & Transaksi.jsx
     const stats = [
-        { key: 'total',   label: 'Total Pengguna', value: globalStats.total,   icon: UserGroupIcon,   tone: 'primary' },
-        { key: 'admin',   label: 'Admin',           value: globalStats.admin,   icon: UserShield02Icon, tone: 'indigo' },
-        { key: 'pegawai', label: 'Pegawai',          value: globalStats.pegawai, icon: UserIcon,        tone: 'slate' },
+        { key: 'total', label: 'Total Pengguna', value: globalStats.total, icon: UserGroupIcon, tone: 'primary' },
+        { key: 'admin', label: 'Admin', value: globalStats.admin, icon: UserShield02Icon, tone: 'indigo' },
+        { key: 'pegawai', label: 'Pegawai', value: globalStats.pegawai, icon: UserIcon, tone: 'slate' },
     ];
 
     return (
@@ -723,8 +723,8 @@ export default function UserManagement({ currentUser }) {
 
             {/* STAT CARDS */}
             <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                {stats.map((s) => (
-                    <StatCard key={s.key} {...s} />
+                {stats.map(({ key, ...rest }) => (
+                    <StatCard key={key} {...rest} />
                 ))}
             </div>
 
@@ -803,17 +803,15 @@ export default function UserManagement({ currentUser }) {
                                 key={f.key}
                                 type="button"
                                 onClick={() => handleRoleFilterChange(f.key)}
-                                className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                                    active
+                                className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${active
                                         ? 'bg-[#14a2ba] text-white shadow-sm shadow-[#14a2ba]/30'
                                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                                }`}
+                                    }`}
                             >
                                 {f.label}
                                 <span
-                                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                                        active ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
-                                    }`}
+                                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${active ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                                        }`}
                                 >
                                     {f.count}
                                 </span>

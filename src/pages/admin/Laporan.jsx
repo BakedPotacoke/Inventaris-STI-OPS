@@ -309,8 +309,8 @@ export default function Laporan() {
 
             {/* STAT CARDS */}
             <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                {stats.map((s) => (
-                    <StatCard key={s.key} {...s} />
+                {stats.map(({ key, ...rest }) => (
+                    <StatCard key={key} {...rest} />
                 ))}
             </div>
 
