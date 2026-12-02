@@ -5,6 +5,7 @@ import {
     RefreshIcon,
     CheckmarkCircle02Icon,
     Alert02Icon,
+    AlertCircleIcon,
     PackageIcon,
     InboxIcon,
     Loading03Icon,
@@ -13,6 +14,7 @@ import {
     SortByDown01Icon,
     Cancel01Icon,
     Calendar03Icon,
+    Camera01Icon,
 } from '@hugeicons/core-free-icons';
 import Pagination from '../../components/Pagination';
 import StatCard from './components/StatCard';
@@ -45,6 +47,63 @@ const formatTanggal = (value) => {
     });
 };
 
+const formatDurasi = (waktuPinjam) => {
+    if (!waktuPinjam) return '-';
+    const ms = Math.max(0, Date.now() - new Date(waktuPinjam).getTime());
+    const menit = Math.floor(ms / (1000 * 60));
+    const jam = Math.floor(menit / 60);
+    const hari = Math.floor(jam / 24);
+    if (hari > 0) return `${hari} hari ${jam % 24} jam`;
+    if (jam > 0) return `${jam} jam ${menit % 60} menit`;
+    return `${Math.max(1, menit)} menit`;
+};
+
+// Overlay timestamp ke foto via Canvas sebelum upload
+async function overlayTimestampToBlob(file) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+            const canvas = document.createElement("canvas");
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0);
+
+            const now = new Date();
+            const pad = (n) => String(n).padStart(2, "0");
+            const ts = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+            const fontSize = Math.max(14, Math.round(canvas.width * 0.025));
+            ctx.font = `bold ${fontSize}px monospace`;
+            ctx.textAlign = "right";
+            ctx.textBaseline = "bottom";
+
+            const padding = Math.round(fontSize * 0.6);
+            const x = canvas.width - padding;
+            const y = canvas.height - padding;
+
+            ctx.shadowColor = "rgba(0,0,0,0.85)";
+            ctx.shadowBlur = 6;
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(ts, x, y);
+            ctx.shadowBlur = 0;
+
+            URL.revokeObjectURL(url);
+            canvas.toBlob(
+                (blob) => {
+                    if (blob) resolve(blob);
+                    else reject(new Error("Canvas toBlob gagal"));
+                },
+                "image/jpeg",
+                0.92
+            );
+        };
+        img.onerror = reject;
+        img.src = url;
+    });
+}
+
 const statusStyles = (status) =>
     status === 'dipinjam'
         ? 'bg-amber-50 text-amber-700 ring-amber-200'
@@ -71,6 +130,23 @@ export default function Transaksi() {
     const [processingId, setProcessingId] = useState(null);
     const [tanggalMulai, setTanggalMulai] = useState('');
     const [tanggalAkhir, setTanggalAkhir] = useState('');
+
+    // Modal proses pengembalian admin
+    const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
+    const [selectedTxForReturn, setSelectedTxForReturn] = useState(null);
+    const [returnKondisi, setReturnKondisi] = useState('baik');
+    const [returnKeterangan, setReturnKeterangan] = useState('');
+    const [fotoFile, setFotoFile] = useState(null);
+    const [fotoPreview, setFotoPreview] = useState(null);
+    const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
+    const fotoInputRef = useRef(null);
+
+    // Bersihkan object URL foto saat unmount
+    useEffect(() => {
+        return () => {
+            if (fotoPreview) URL.revokeObjectURL(fotoPreview);
+        };
+    }, [fotoPreview]);
 
     // Daftar kategori dari endpoint khusus — tidak dikumpulkan dari data halaman
     const [kategoriOptions, setKategoriOptions] = useState([]);
@@ -236,6 +312,100 @@ export default function Transaksi() {
             showToast.error(err.message || 'Gagal memperbarui status.');
         } finally {
             setProcessingId(null);
+        }
+    };
+
+    const handleOpenReturnModal = (tx) => {
+        setSelectedTxForReturn(tx);
+        setReturnKondisi('baik');
+        setReturnKeterangan('');
+        setFotoFile(null);
+        if (fotoPreview) URL.revokeObjectURL(fotoPreview);
+        setFotoPreview(null);
+        setIsReturnModalOpen(true);
+    };
+
+    const handleFotoChange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (fotoPreview) URL.revokeObjectURL(fotoPreview);
+        setFotoFile(file);
+        setFotoPreview(URL.createObjectURL(file));
+    };
+
+    const handleConfirmReturn = async (e) => {
+        e?.preventDefault();
+        if (!selectedTxForReturn) return;
+
+        // Foto bukti wajib untuk semua kondisi
+        if (!fotoFile) {
+            showToast.error('Foto bukti kondisi barang wajib disertakan.');
+            return;
+        }
+
+        // Keterangan hanya wajib jika kondisi bukan 'baik'
+        if (returnKondisi !== 'baik' && !returnKeterangan.trim()) {
+            showToast.error(`Keterangan wajib diisi untuk kondisi ${returnKondisi}.`);
+            return;
+        }
+
+        setIsSubmittingReturn(true);
+        try {
+            // Beri watermark timestamp ke foto
+            const watermarkedBlob = await overlayTimestampToBlob(fotoFile);
+
+            const formData = new FormData();
+            formData.append('transaction_id', selectedTxForReturn.id);
+            formData.append('kondisi', returnKondisi);
+            if (returnKondisi !== 'baik') {
+                formData.append('keterangan', returnKeterangan.trim());
+            }
+            formData.append('foto', watermarkedBlob, 'bukti-pengembalian.jpg');
+
+            const token = localStorage.getItem('token');
+            const res = await fetch(`${import.meta.env.VITE_API_URL}/api/scan/confirm-return`, {
+                method: 'POST',
+                headers: {
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body: formData,
+            });
+
+            const body = await res.json();
+            if (!res.ok) throw new Error(body.message || 'Gagal memproses pengembalian.');
+
+            showToast.success(body.message || 'Pengembalian barang berhasil diproses.');
+            setIsReturnModalOpen(false);
+            const returnedId = selectedTxForReturn.id;
+            setSelectedTxForReturn(null);
+            setFotoFile(null);
+            if (fotoPreview) URL.revokeObjectURL(fotoPreview);
+            setFotoPreview(null);
+
+            // Optimistic update transaksi baris terkait
+            setTransactions((prev) =>
+                prev.map((t) =>
+                    t.id === returnedId
+                        ? {
+                            ...t,
+                            status: 'selesai',
+                            waktu_kembali: new Date().toISOString(),
+                        }
+                        : t
+                )
+            );
+
+            // Refresh summary counts
+            fetchSummary({
+                kategori: activeKategori,
+                search: debouncedSearch,
+                tanggal_mulai: tanggalMulai,
+                tanggal_akhir: tanggalAkhir,
+            });
+        } catch (err) {
+            showToast.error(err.message || 'Terjadi kesalahan saat memproses pengembalian.');
+        } finally {
+            setIsSubmittingReturn(false);
         }
     };
 
@@ -429,7 +599,7 @@ export default function Transaksi() {
                                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide">Kategori</th>
                                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide">Waktu Pinjam</th>
                                     <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide">Waktu Kembali</th>
-                                    <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide">Status</th>
+                                    <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide">Status & Aksi</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -454,21 +624,28 @@ export default function Transaksi() {
                                             <td className="px-4 py-2.5 text-slate-600">{formatTanggal(t.waktu_pinjam)}</td>
                                             <td className="px-4 py-2.5 text-slate-600">{formatTanggal(t.waktu_kembali)}</td>
                                             <td className="px-4 py-2.5">
-                                                <div className="flex items-center gap-2">
-                                                    <span className={`inline-flex items-center rounded-full py-1 px-2.5 text-xs font-semibold ring-1 ring-inset ${statusStyles(t.status)}`}>
-                                                        <select
-                                                            value={t.status}
-                                                            disabled={processingId === t.id}
-                                                            onChange={(e) => handleStatusChange(t, e.target.value)}
-                                                            className="cursor-pointer border-0 bg-transparent text-xs font-semibold capitalize focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-                                                        >
-                                                            {STATUS_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                                                        </select>
+                                                {t.status === 'selesai' ? (
+                                                    <span className="inline-flex items-center gap-1.5 rounded-full py-1 px-2.5 text-xs font-semibold bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                                                        <HugeiconsIcon icon={CheckmarkCircle02Icon} size={13} strokeWidth={2} />
+                                                        Selesai
                                                     </span>
-                                                    {processingId === t.id && (
-                                                        <HugeiconsIcon icon={Loading03Icon} size={14} color="currentColor" strokeWidth={1.5} className="animate-spin text-[#14a2ba]" />
-                                                    )}
-                                                </div>
+                                                ) : (
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="inline-flex items-center gap-1.5 rounded-full py-1 px-2.5 text-xs font-semibold bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200">
+                                                            <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+                                                            Dipinjam
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleOpenReturnModal(t)}
+                                                            className="inline-flex items-center gap-1 rounded-lg bg-[#14a2ba] px-2.5 py-1 text-xs font-semibold text-white shadow-sm transition hover:bg-[#118b9f] active:scale-95"
+                                                            title="Proses Pengembalian Barang Langsung"
+                                                        >
+                                                            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={13} strokeWidth={2} />
+                                                            Kembalikan
+                                                        </button>
+                                                    </div>
+                                                )}
                                             </td>
                                         </tr>
                                     );
@@ -486,6 +663,223 @@ export default function Transaksi() {
                     onPageChange={handlePageChange}
                     onLimitChange={handleLimitChange}
                 />
+            )}
+
+            {/* MODAL PENGEMBALIAN BARANG OLEH ADMIN */}
+            {isReturnModalOpen && selectedTxForReturn && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-150">
+                    <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-100 animate-in zoom-in-95 duration-150">
+                        {/* Header Modal */}
+                        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-6 py-4">
+                            <div>
+                                <h3 className="text-base font-semibold text-slate-800">Proses Pengembalian Barang</h3>
+                                <p className="text-xs text-slate-500">Konfirmasi serah terima dan atur kondisi fisik barang</p>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={isSubmittingReturn}
+                                onClick={() => {
+                                    setIsReturnModalOpen(false);
+                                    setSelectedTxForReturn(null);
+                                }}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 disabled:opacity-50"
+                            >
+                                <HugeiconsIcon icon={Cancel01Icon} size={18} strokeWidth={2} />
+                            </button>
+                        </div>
+
+                        {/* Form Body */}
+                        <form onSubmit={handleConfirmReturn} className="p-6 space-y-4">
+                            {/* Ringkasan Transaksi */}
+                            <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs text-slate-600 space-y-1.5">
+                                <div className="flex justify-between items-center">
+                                    <span className="text-slate-400">Barang:</span>
+                                    <span className="font-semibold text-slate-800">{selectedTxForReturn.nama_barang}</span>
+                                </div>
+                                <div className="flex justify-between items-center">
+                                    <span className="text-slate-400">Peminjam:</span>
+                                    <span className="font-medium text-slate-700">{selectedTxForReturn.peminjam}</span>
+                                </div>
+                                <div className="flex justify-between items-center">
+                                    <span className="text-slate-400">Waktu Pinjam:</span>
+                                    <span>{formatTanggal(selectedTxForReturn.waktu_pinjam)}</span>
+                                </div>
+                                <div className="flex justify-between items-center">
+                                    <span className="text-slate-400">Durasi Peminjaman:</span>
+                                    <span className="font-semibold text-[#14a2ba]">{formatDurasi(selectedTxForReturn.waktu_pinjam)}</span>
+                                </div>
+                            </div>
+
+                            {/* Pilihan Kondisi Barang */}
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-2">
+                                    Kondisi Fisik Barang <span className="text-red-500">*</span>
+                                </label>
+                                <div className="grid grid-cols-3 gap-2.5">
+                                    {/* Baik */}
+                                    <button
+                                        type="button"
+                                        onClick={() => setReturnKondisi('baik')}
+                                        className={`flex flex-col items-center text-center p-3 rounded-xl border text-xs font-medium transition ${
+                                            returnKondisi === 'baik'
+                                                ? 'border-emerald-500 bg-emerald-50/60 text-emerald-800 ring-2 ring-emerald-500/20 shadow-sm'
+                                                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                                        }`}
+                                    >
+                                        <HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} className="mb-1 text-emerald-600" strokeWidth={2} />
+                                        <span className="font-semibold">Kondisi Baik</span>
+                                        <span className="text-[10px] text-slate-400 mt-0.5">Status: Tersedia</span>
+                                    </button>
+
+                                    {/* Rusak */}
+                                    <button
+                                        type="button"
+                                        onClick={() => setReturnKondisi('rusak')}
+                                        className={`flex flex-col items-center text-center p-3 rounded-xl border text-xs font-medium transition ${
+                                            returnKondisi === 'rusak'
+                                                ? 'border-amber-500 bg-amber-50/60 text-amber-800 ring-2 ring-amber-500/20 shadow-sm'
+                                                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                                        }`}
+                                    >
+                                        <HugeiconsIcon icon={AlertCircleIcon} size={20} className="mb-1 text-amber-600" strokeWidth={2} />
+                                        <span className="font-semibold">Kondisi Rusak</span>
+                                        <span className="text-[10px] text-slate-400 mt-0.5">Status: Rusak</span>
+                                    </button>
+
+                                    {/* Hilang */}
+                                    <button
+                                        type="button"
+                                        onClick={() => setReturnKondisi('hilang')}
+                                        className={`flex flex-col items-center text-center p-3 rounded-xl border text-xs font-medium transition ${
+                                            returnKondisi === 'hilang'
+                                                ? 'border-red-500 bg-red-50/60 text-red-800 ring-2 ring-red-500/20 shadow-sm'
+                                                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                                        }`}
+                                    >
+                                        <HugeiconsIcon icon={Alert02Icon} size={20} className="mb-1 text-red-600" strokeWidth={2} />
+                                        <span className="font-semibold">Barang Hilang</span>
+                                        <span className="text-[10px] text-slate-400 mt-0.5">Status: Hilang</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Input Keterangan — HANYA untuk barang selain kondisi "baik" */}
+                            {returnKondisi !== 'baik' && (
+                                <div>
+                                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                        Keterangan {returnKondisi === 'rusak' ? 'Kerusakan' : 'Kehilangan'} <span className="text-red-500 font-bold">* (Wajib diisi)</span>
+                                    </label>
+                                    <textarea
+                                        rows={3}
+                                        value={returnKeterangan}
+                                        onChange={(e) => setReturnKeterangan(e.target.value)}
+                                        placeholder={
+                                            returnKondisi === 'rusak'
+                                                ? 'Jelaskan detail kerusakan fisik atau fungsi (misal: layar retak, port longgar)...'
+                                                : 'Jelaskan kronologi kehilangan dan tindak lanjut pertanggungjawaban...'
+                                        }
+                                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 placeholder-slate-400 focus:border-[#14a2ba] focus:outline-none focus:ring-2 focus:ring-[#14a2ba]/20"
+                                        required
+                                    />
+                                </div>
+                            )}
+
+                            {/* Upload Bukti Foto Pengembalian — WAJIB untuk semua kondisi */}
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                    Foto Bukti Kondisi Barang <span className="text-red-500 font-bold">* (Wajib diunggah)</span>
+                                </label>
+
+                                <input
+                                    ref={fotoInputRef}
+                                    type="file"
+                                    accept="image/*"
+                                    capture="environment"
+                                    className="sr-only"
+                                    id="admin-foto-bukti-input"
+                                    onChange={handleFotoChange}
+                                    disabled={isSubmittingReturn}
+                                />
+
+                                {fotoPreview ? (
+                                    <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+                                        <img
+                                            src={fotoPreview}
+                                            alt="Preview bukti foto"
+                                            className="w-full h-40 object-cover"
+                                        />
+                                        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between">
+                                            <span className="rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                                                Timestamp otomatis ditambahkan
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => fotoInputRef.current?.click()}
+                                                disabled={isSubmittingReturn}
+                                                className="rounded-full bg-white/95 px-2.5 py-1 text-[10px] font-semibold text-slate-700 shadow-sm hover:bg-white disabled:opacity-50"
+                                            >
+                                                Ganti foto
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => fotoInputRef.current?.click()}
+                                        disabled={isSubmittingReturn}
+                                        className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 py-6 text-slate-500 transition-colors hover:border-[#14a2ba] hover:bg-[#14a2ba]/5 hover:text-[#14a2ba] disabled:opacity-50"
+                                    >
+                                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-200/70 text-slate-600">
+                                            <HugeiconsIcon icon={Camera01Icon} size={20} strokeWidth={2} />
+                                        </div>
+                                        <div className="text-center">
+                                            <span className="text-xs font-semibold block text-slate-700">Ambil / Unggah Foto Bukti</span>
+                                            <span className="text-[10px] text-slate-400">Kamera atau galeri perangkat (JPG / PNG)</span>
+                                        </div>
+                                    </button>
+                                )}
+                            </div>
+
+                            {/* Footer Modal */}
+                            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    disabled={isSubmittingReturn}
+                                    onClick={() => {
+                                        setIsReturnModalOpen(false);
+                                        setSelectedTxForReturn(null);
+                                    }}
+                                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={isSubmittingReturn}
+                                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-sm transition active:scale-95 disabled:opacity-60 ${
+                                        returnKondisi === 'baik'
+                                            ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20'
+                                            : returnKondisi === 'rusak'
+                                            ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-600/20'
+                                            : 'bg-red-600 hover:bg-red-700 shadow-red-600/20'
+                                    }`}
+                                >
+                                    {isSubmittingReturn ? (
+                                        <>
+                                            <HugeiconsIcon icon={Loading03Icon} size={14} className="animate-spin" />
+                                            Memproses...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} strokeWidth={2} />
+                                            Konfirmasi Pengembalian
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
             )}
         </div>
     );

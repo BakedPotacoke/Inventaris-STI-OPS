@@ -29,6 +29,7 @@ import {
 } from '@hugeicons/core-free-icons';
 import Pagination from '../../components/Pagination';
 import StatCard from './components/StatCard';
+import BarcodeModal from './components/BarcodeModal';
 import { useImageViewer } from '../../components/ImageViewer';
 import { showToast, showConfirm } from '../../utils/alert';
 import { toSentenceCase } from '../../utils/string';
@@ -107,6 +108,9 @@ export default function InventarisAdmin() {
 
   // ── Modal Import ──────────────────────────────────────────────────────────
   const [showImport, setShowImport] = useState(false);
+
+  // ── Modal Unduh Label Barcode ─────────────────────────────────────────────
+  const [itemBarcode, setItemBarcode] = useState(null);
 
   const authHeaders = useCallback(() => {
     const token = localStorage.getItem('token');
@@ -696,6 +700,15 @@ export default function InventarisAdmin() {
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
+                            onClick={() => setItemBarcode(item)}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-[#14a2ba]/10 hover:text-[#14a2ba]"
+                            aria-label={`Unduh label ${item.nama}`}
+                            title="Unduh label barcode"
+                          >
+                            <HugeiconsIcon icon={BarCode01Icon} size={16} strokeWidth={1.75} />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleOpenEdit(item)}
                             className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-[#14a2ba]/10 hover:text-[#14a2ba]"
                             aria-label={`Edit ${item.nama}`}
@@ -761,6 +774,10 @@ export default function InventarisAdmin() {
             fetchFilteredSummary({ kategori: activeKategori, search: debouncedSearchQuery });
           }}
         />
+      )}
+
+      {itemBarcode && (
+        <BarcodeModal item={itemBarcode} onClose={() => setItemBarcode(null)} />
       )}
     </div>
   );

@@ -7,14 +7,11 @@ import { useNavigate } from "react-router-dom";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Cancel01Icon,
-  CheckmarkCircle02Icon,
-  CancelCircleIcon,
   Camera01Icon,
-  Alert01Icon,
-  Tick01Icon,
   FlashlightIcon,
   FlashlightOffIcon,
 } from "@hugeicons/core-free-icons";
+import { showPengembalianForm, showScanResult } from "../utils/alert";
 
 const SCANNER_ID = "qrfast-scanner-viewport";
 
@@ -66,231 +63,155 @@ async function overlayTimestampToBlob(file) {
   });
 }
 
-// ===== MODAL FORM PENGEMBALIAN BARANG =====
-function PengembalianFormModal({ confirmState, onCancel, onSubmit, submitting, submitError }) {
-  const [isRusak, setIsRusak] = useState(false);
-  const [keterangan, setKeterangan] = useState("");
-  const [fotoFile, setFotoFile] = useState(null);
-  const [fotoPreview, setFotoPreview] = useState(null);
-  const fotoInputRef = useRef(null);
 
-  // Bersihkan object URL saat komponen unmount
+
+// ===== DEV QR SIMULATOR COMPONENT =====
+function DevScanSimulator({ onScan, isProcessing }) {
+  const [items, setItems] = useState([]);
+  const [loadingItems, setLoadingItems] = useState(false);
+  const [manualCode, setManualCode] = useState("");
+  const [selectedItemId, setSelectedItemId] = useState("");
+  const [filterStatus, setFilterStatus] = useState("all");
+
   useEffect(() => {
-    return () => {
-      if (fotoPreview) URL.revokeObjectURL(fotoPreview);
+    let mounted = true;
+    const fetchItems = async () => {
+      setLoadingItems(true);
+      try {
+        const token = localStorage.getItem("token");
+        const res = await fetch(`${import.meta.env.VITE_API_URL}/api/items?limit=100`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        if (mounted && data?.data) {
+          setItems(data.data);
+        }
+      } catch (err) {
+        console.error("Gagal memuat barang dev simulator:", err);
+      } finally {
+        if (mounted) setLoadingItems(false);
+      }
     };
-  }, [fotoPreview]);
+    fetchItems();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
-  const handleFotoChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (fotoPreview) URL.revokeObjectURL(fotoPreview);
-    setFotoFile(file);
-    setFotoPreview(URL.createObjectURL(file));
+  const handleSelectChange = (e) => {
+    const id = e.target.value;
+    setSelectedItemId(id);
+    const item = items.find((it) => String(it.id) === String(id));
+    if (item?.qr_code) {
+      setManualCode(item.qr_code);
+    }
   };
 
-  const handleSubmit = async (e) => {
+  const handleSimulate = (e) => {
     e.preventDefault();
-    if (!fotoFile) return;
-    if (isRusak && !keterangan.trim()) return;
-    onSubmit({
-      kondisi: isRusak ? "rusak" : "baik",
-      keterangan: isRusak ? keterangan.trim() : "",
-      fotoFile,
-    });
+    if (!manualCode.trim()) return;
+    onScan(manualCode.trim());
   };
 
-  const canSubmit = fotoFile && (!isRusak || keterangan.trim());
+  const filteredItems = items.filter((it) => {
+    if (filterStatus === "all") return true;
+    return it.status === filterStatus;
+  });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 backdrop-blur-sm sm:items-center sm:p-4">
-      <div className="w-full max-h-[92dvh] overflow-y-auto rounded-t-3xl bg-white sm:max-w-sm sm:rounded-3xl">
-        {/* Header */}
-        <div className="sticky top-0 z-10 rounded-t-3xl bg-white px-6 pt-5 pb-3 sm:rounded-3xl">
-          <div className="mx-auto mb-1 h-1 w-10 rounded-full bg-slate-200 sm:hidden" />
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-base font-bold text-slate-900 leading-tight">
-                {confirmState.barang?.nama_barang}
-              </p>
-              {confirmState.durasi_pinjam && (
-                <p className="text-xs text-slate-400 mt-0.5">Dipinjam selama {confirmState.durasi_pinjam}</p>
-              )}
-            </div>
-          </div>
-          <p className="mt-2 text-sm text-slate-500">Isi form berikut untuk menyelesaikan pengembalian.</p>
+    <div className="mx-4 mt-5 mb-8 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/80 p-4 text-left shadow-sm">
+      <div className="flex items-center justify-between pb-2">
+        <div className="flex items-center gap-2">
+          <span className="flex h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+          <h2 className="text-xs font-bold uppercase tracking-wider text-amber-900">
+            Dev Mode — QR Simulator (Shortcut)
+          </h2>
         </div>
-
-        <form onSubmit={handleSubmit} className="px-6 pb-6 pt-2 space-y-5">
-
-          {/* ── Error banner ── */}
-          {submitError && (
-            <div className="rounded-xl bg-red-50 border border-red-100 px-3.5 py-2.5 text-center text-sm text-red-600">
-              {submitError}
-            </div>
-          )}
-
-          {/* ── Checkbox kondisi rusak ── */}
-          <label
-            htmlFor="checkbox-rusak"
-            className={`flex items-start gap-3 rounded-2xl border-2 p-4 cursor-pointer transition-colors ${isRusak
-                ? "border-red-400 bg-red-50"
-                : "border-slate-200 bg-slate-50 hover:border-slate-300"
-              }`}
-          >
-            <div className="relative mt-0.5 flex-shrink-0">
-              <input
-                id="checkbox-rusak"
-                type="checkbox"
-                className="sr-only"
-                checked={isRusak}
-                onChange={(e) => {
-                  setIsRusak(e.target.checked);
-                  if (!e.target.checked) setKeterangan("");
-                }}
-                disabled={submitting}
-              />
-              <div
-                className={`flex h-5 w-5 items-center justify-center rounded-md border-2 transition-colors ${isRusak
-                    ? "border-red-500 bg-red-500"
-                    : "border-slate-300 bg-white"
-                  }`}
-              >
-                {isRusak && (
-                  <HugeiconsIcon icon={Tick01Icon} size={12} strokeWidth={2.5} color="white" />
-                )}
-              </div>
-            </div>
-            <div>
-              <p className={`text-sm font-semibold ${isRusak ? "text-red-700" : "text-slate-700"}`}>
-                Barang dalam kondisi rusak
-              </p>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Centang jika ada kerusakan pada barang ini
-              </p>
-            </div>
-          </label>
-
-          {/* ── Textarea keterangan (muncul hanya jika rusak) ── */}
-          {isRusak && (
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-600" htmlFor="keterangan-rusak">
-                Keterangan kerusakan <span className="text-red-500">*</span>
-              </label>
-              <textarea
-                id="keterangan-rusak"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-red-300 focus:ring-2 focus:ring-red-100 disabled:opacity-60"
-                rows={3}
-                placeholder="cth. Layar retak di bagian pojok kanan bawah"
-                value={keterangan}
-                onChange={(e) => setKeterangan(e.target.value)}
-                autoFocus
-                disabled={submitting}
-              />
-            </div>
-          )}
-
-          {/* ── Input foto bukti ── */}
-          <div>
-            <p className="mb-1.5 text-xs font-semibold text-slate-600">
-              Foto bukti kondisi barang <span className="text-red-500">*</span>
-            </p>
-
-            {/* Hidden file input — membuka kamera */}
-            <input
-              ref={fotoInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="sr-only"
-              id="input-foto-bukti"
-              onChange={handleFotoChange}
-              disabled={submitting}
-            />
-
-            {fotoPreview ? (
-              /* Preview foto setelah diambil */
-              <div className="relative overflow-hidden rounded-2xl bg-slate-100">
-                <img
-                  src={fotoPreview}
-                  alt="Preview foto bukti"
-                  className="w-full max-h-48 object-cover"
-                />
-                {/* Badge timestamp overlay info */}
-                <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between">
-                  <span className="rounded-full bg-black/50 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
-                    Timestamp otomatis akan ditambahkan
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => fotoInputRef.current?.click()}
-                    disabled={submitting}
-                    className="rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-semibold text-slate-700 shadow-sm backdrop-blur-sm hover:bg-white disabled:opacity-50"
-                  >
-                    Ganti foto
-                  </button>
-                </div>
-              </div>
-            ) : (
-              /* Tombol ambil foto */
-              <button
-                type="button"
-                onClick={() => fotoInputRef.current?.click()}
-                disabled={submitting}
-                className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 py-7 text-slate-500 transition-colors hover:border-[#14a2ba] hover:bg-[#14a2ba]/5 hover:text-[#14a2ba] disabled:opacity-50"
-              >
-                <HugeiconsIcon icon={Camera01Icon} size={28} strokeWidth={1.5} />
-                <span className="text-sm font-semibold">Ambil Foto</span>
-                <span className="text-xs text-slate-400">Kamera akan terbuka untuk preview</span>
-              </button>
-            )}
-          </div>
-
-          {/* ── Tombol aksi ── */}
-          <div className="flex gap-3 pt-1">
-            <button
-              type="submit"
-              disabled={submitting || !canSubmit}
-              className={`flex-1 rounded-full py-3.5 text-sm font-semibold text-white transition-all disabled:cursor-not-allowed disabled:opacity-50 ${isRusak
-                  ? "bg-red-500 hover:bg-red-600"
-                  : "bg-[#14a2ba] hover:bg-[#0f8298]"
-                }`}
-            >
-              {submitting
-                ? "Memproses..."
-                : isRusak
-                  ? "Kirim & Tandai Rusak"
-                  : "Selesaikan Pengembalian"}
-            </button>
-          </div>
-
-          {/* ── Link batal ── */}
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={submitting}
-            className="mt-1 w-full text-center text-xs font-semibold text-slate-400 transition-colors hover:text-slate-600 disabled:opacity-50"
-          >
-            Batal, scan ulang
-          </button>
-        </form>
+        <span className="rounded-md bg-amber-200/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+          DEV ONLY
+        </span>
       </div>
+
+      <p className="text-[11px] text-amber-800/90 mb-3">
+        Simulasi transaksi tanpa kamera fisik. Pilih barang dari daftar atau ketik QR Code.
+      </p>
+
+      {/* Filter Tabs Barang */}
+      <div className="flex gap-1.5 mb-2.5">
+        {[
+          { key: "all", label: "Semua" },
+          { key: "tersedia", label: "🟢 Tersedia" },
+          { key: "dipinjam", label: "🟡 Dipinjam" },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setFilterStatus(tab.key)}
+            className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors ${
+              filterStatus === tab.key
+                ? "bg-amber-600 text-white shadow-sm"
+                : "bg-white text-amber-900 hover:bg-amber-100 border border-amber-200"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Quick Dropdown */}
+      <div className="mb-2.5">
+        <label className="block text-[11px] font-bold text-amber-900 mb-1" htmlFor="dev-select-item">
+          Pilih Cepat Barang ({loadingItems ? "Memuat..." : `${filteredItems.length} item`}):
+        </label>
+        <select
+          id="dev-select-item"
+          value={selectedItemId}
+          onChange={handleSelectChange}
+          disabled={loadingItems || isProcessing}
+          className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 disabled:opacity-60"
+        >
+          <option value="">-- Pilih Barang --</option>
+          {filteredItems.map((it) => (
+            <option key={it.id} value={it.id}>
+              [{it.status.toUpperCase()}] {it.nama_barang} ({it.qr_code})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Input manual + Tombol Submit */}
+      <form onSubmit={handleSimulate} className="flex gap-2">
+        <input
+          type="text"
+          placeholder="Atau input qr_code..."
+          value={manualCode}
+          onChange={(e) => setManualCode(e.target.value)}
+          disabled={isProcessing}
+          className="flex-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-mono text-slate-800 placeholder:text-slate-400 outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 disabled:opacity-60"
+        />
+        <button
+          type="submit"
+          disabled={!manualCode.trim() || isProcessing}
+          className="rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50 transition-colors flex items-center gap-1"
+        >
+          {isProcessing ? "Proses..." : "⚡ Simulasi"}
+        </button>
+      </form>
     </div>
   );
 }
 
 export default function Scan() {
   const navigate = useNavigate();
-  const [scanResult, setScanResult] = useState(null);
-  const [confirmState, setConfirmState] = useState(null);
-  const [confirmSubmitting, setConfirmSubmitting] = useState(false);
-  const [confirmError, setConfirmError] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [cameraError, setCameraError] = useState(null);
   const [torchOn, setTorchOn] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   const scannerRef = useRef(null);
   const isScanningRef = useRef(false);
+  // Ref untuk startScanner — dipakai di dalam processScanCode
+  // agar tidak terjadi circular dependency antara dua useCallback.
+  const startScannerRef = useRef(null);
 
   const stopScanner = useCallback(async () => {
     if (scannerRef.current) {
@@ -318,6 +239,117 @@ export default function Scan() {
       console.error("Gagal mengaktifkan flash:", err);
     }
   }, [torchOn, torchSupported]);
+
+  const processScanCode = useCallback(
+    async (code) => {
+      if (!code || !code.trim()) return;
+      isScanningRef.current = true;
+      await stopScanner();
+      setIsProcessing(true);
+
+      let scanData = null;
+      try {
+        const token = localStorage.getItem("token");
+        const res = await fetch(`${import.meta.env.VITE_API_URL}/api/scan`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ qr_code: code.trim() }),
+        });
+        const data = await res.json();
+        scanData = { ok: res.ok, data };
+      } catch {
+        await showScanResult({ success: false, message: "Gagal terhubung ke server.", status: "error" });
+        isScanningRef.current = false;
+        await startScannerRef.current?.();
+        return;
+      } finally {
+        setIsProcessing(false);
+      }
+
+      const { ok, data } = scanData;
+
+      if (ok && data.status === "konfirmasi_kembali") {
+        // Tampilkan form pengembalian via SweetAlert2
+        const formResult = await showPengembalianForm({
+          namaBarang: data.barang?.nama_barang,
+          durasiPinjam: data.durasi_pinjam,
+          gambarUrl: data.barang?.gambar_url,
+        });
+
+        if (!formResult) {
+          // User batal — scan ulang
+          isScanningRef.current = false;
+          await startScannerRef.current?.();
+          return;
+        }
+
+        // Submit pengembalian
+        setIsProcessing(true);
+        try {
+          let fotoBlob;
+          try {
+            fotoBlob = await overlayTimestampToBlob(formResult.fotoFile);
+          } catch {
+            await showScanResult({ success: false, message: "Gagal memproses foto. Coba ambil foto ulang.", status: "error" });
+            isScanningRef.current = false;
+            await startScannerRef.current?.();
+            return;
+          }
+
+          const formData = new FormData();
+          formData.append("transaction_id", data.transaction_id);
+          formData.append("kondisi", formResult.kondisi);
+          formData.append("keterangan", formResult.keterangan);
+          formData.append("foto", fotoBlob, `bukti_${Date.now()}.jpg`);
+
+          const token = localStorage.getItem("token");
+          const res = await fetch(`${import.meta.env.VITE_API_URL}/api/scan/confirm-return`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` },
+            body: formData,
+          });
+          const returnData = await res.json();
+
+          const swalResult = await showScanResult({
+            success: res.ok,
+            message: returnData.message || (res.ok ? "Pengembalian berhasil." : "Gagal mengonfirmasi pengembalian."),
+            status: returnData.status,
+          });
+
+          if (swalResult.isConfirmed) {
+            navigate("/");
+          } else {
+            isScanningRef.current = false;
+            await startScannerRef.current?.();
+          }
+        } catch {
+          await showScanResult({ success: false, message: "Gagal terhubung ke server.", status: "error" });
+          isScanningRef.current = false;
+          await startScannerRef.current?.();
+        } finally {
+          setIsProcessing(false);
+        }
+      } else {
+        // Hasil scan langsung (pinjam / error)
+        const swalResult = await showScanResult({ success: ok, message: data.message, status: data.status });
+        if (swalResult.isConfirmed) {
+          navigate("/");
+        } else {
+          isScanningRef.current = false;
+          await startScannerRef.current?.();
+        }
+      }
+    },
+    [stopScanner, navigate]
+  );
+
+  const handleDevScan = async (code) => {
+    isScanningRef.current = false;
+    await processScanCode(code);
+  };
 
   const startScanner = useCallback(async () => {
     if (!scannerRef.current) {
@@ -364,35 +396,7 @@ export default function Scan() {
         { fps: 10, qrbox: { width: 240, height: 240 } },
         async (decodedText) => {
           if (isScanningRef.current) return;
-          isScanningRef.current = true;
-          await stopScanner();
-          setIsProcessing(true);
-          try {
-            const token = localStorage.getItem("token");
-            const res = await fetch(`${import.meta.env.VITE_API_URL}/api/scan`, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify({ qr_code: decodedText }),
-            });
-            const data = await res.json();
-
-            if (res.ok && data.status === "konfirmasi_kembali") {
-              setConfirmState({
-                transaction_id: data.transaction_id,
-                barang: data.barang,
-                durasi_pinjam: data.durasi_pinjam,
-              });
-            } else {
-              setScanResult({ success: res.ok, message: data.message, status: data.status });
-            }
-          } catch {
-            setScanResult({ success: false, message: "Gagal terhubung ke server.", status: "error" });
-          } finally {
-            setIsProcessing(false);
-          }
+          await processScanCode(decodedText);
         },
         () => { }
       );
@@ -408,7 +412,11 @@ export default function Scan() {
       setCameraError("Tidak dapat mengakses kamera. Pastikan izin kamera telah diberikan.");
       console.error(err);
     }
-  }, [stopScanner]);
+  }, [stopScanner, processScanCode]);
+
+  // Simpan startScanner ke ref agar bisa dipanggil dari dalam processScanCode
+  // tanpa menjadikannya dependency (yang akan membuat circular useCallback).
+  startScannerRef.current = startScanner;
 
   useEffect(() => {
     const timer = setTimeout(() => { startScanner(); }, 300);
@@ -419,70 +427,10 @@ export default function Scan() {
     };
   }, []);
 
-  const handleScanAgain = async () => {
-    setScanResult(null);
-    setConfirmState(null);
-    setConfirmError(null);
-    isScanningRef.current = false;
-    await startScanner();
-  };
-
   const handleBack = async () => {
     await stopScanner();
     navigate('/');
   };
-
-  const handleCancelConfirm = async () => {
-    await handleScanAgain();
-  };
-
-  const handleSubmitKondisi = async ({ kondisi, keterangan, fotoFile }) => {
-    setConfirmSubmitting(true);
-    setConfirmError(null);
-    try {
-      // 1. Overlay timestamp ke foto via Canvas
-      let fotoBlob;
-      try {
-        fotoBlob = await overlayTimestampToBlob(fotoFile);
-      } catch {
-        setConfirmError("Gagal memproses foto. Coba ambil foto ulang.");
-        return;
-      }
-
-      // 2. Kirim sebagai multipart/form-data
-      const formData = new FormData();
-      formData.append("transaction_id", confirmState.transaction_id);
-      formData.append("kondisi", kondisi);
-      formData.append("keterangan", keterangan);
-      formData.append("foto", fotoBlob, `bukti_${Date.now()}.jpg`);
-
-      const token = localStorage.getItem("token");
-      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/scan/confirm-return`, {
-        method: "POST",
-        headers: {
-          // Jangan set Content-Type manual — browser otomatis set multipart boundary
-          Authorization: `Bearer ${token}`,
-        },
-        body: formData,
-      });
-      const data = await res.json();
-
-      if (!res.ok) {
-        setConfirmError(data.message || "Gagal mengonfirmasi pengembalian.");
-        return;
-      }
-
-      setConfirmState(null);
-      setScanResult({ success: true, message: data.message, status: data.status });
-    } catch {
-      setConfirmError("Gagal terhubung ke server.");
-    } finally {
-      setConfirmSubmitting(false);
-    }
-  };
-
-  const isSuccess = scanResult?.success;
-  const isRusak = scanResult?.status === "kembali_rusak";
 
   return (
     <div className="font-jakarta flex min-h-screen w-full flex-col bg-white">
@@ -553,64 +501,12 @@ export default function Scan() {
         </div>
       )}
 
-      {/* Form Pengembalian Barang */}
-      {confirmState && (
-        <PengembalianFormModal
-          confirmState={confirmState}
-          onCancel={handleCancelConfirm}
-          onSubmit={handleSubmitKondisi}
-          submitting={confirmSubmitting}
-          submitError={confirmError}
-        />
+      {/* Dev Simulator Panel */}
+      {import.meta.env.DEV && (
+        <DevScanSimulator onScan={handleDevScan} isProcessing={isProcessing} />
       )}
 
-      {/* Result Bottom Sheet */}
-      {scanResult && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 backdrop-blur-sm sm:items-center sm:p-4">
-          <div className="w-full rounded-t-3xl bg-white p-6 text-center sm:max-w-sm sm:rounded-3xl">
-            <div
-              className={`mx-auto flex h-20 w-20 items-center justify-center rounded-full ${!isSuccess
-                  ? "bg-red-50 text-red-500"
-                  : isRusak
-                    ? "bg-orange-50 text-orange-500"
-                    : "bg-[#14a2ba]/10 text-[#14a2ba]"
-                }`}
-            >
-              <HugeiconsIcon
-                icon={isSuccess ? (isRusak ? Alert01Icon : CheckmarkCircle02Icon) : CancelCircleIcon}
-                size={44}
-                strokeWidth={1.5}
-              />
-            </div>
-            <p className="mt-4 text-lg font-bold text-slate-900">
-              {isSuccess
-                ? scanResult.status === "pinjam"
-                  ? "Berhasil Dipinjam!"
-                  : isRusak
-                    ? "Dikembalikan (Rusak)"
-                    : "Berhasil Dikembalikan!"
-                : "Scan Gagal"}
-            </p>
-            <p className="mt-1 text-sm text-slate-500">{scanResult.message}</p>
-            <div className="mt-6 flex gap-3">
-              <button
-                type="button"
-                onClick={handleScanAgain}
-                className="flex-1 rounded-full border border-slate-200 py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-              >
-                Scan Lagi
-              </button>
-              <button
-                type="button"
-                onClick={handleBack}
-                className="flex-1 rounded-full bg-[#14a2ba] py-3 text-sm font-semibold text-white transition-colors hover:bg-[#0f8298]"
-              >
-                Kembali
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+
     </div>
   );
 }
